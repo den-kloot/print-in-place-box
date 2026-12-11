@@ -10,7 +10,8 @@
 /* [Groesse] */
 W  = 150;   // Breite (X)
 D  = 105;   // Tiefe (Y)
-H  = 36;    // Hoehe Unterteil = Hoehe Deckel (Box zu = 2*H)
+Hb = 50;    // Hoehe Unterteil (Kiste)
+Hl = 22;    // Hoehe Deckel   (Box zu = Hb + Hl)
 R  = 6;     // Eckenradius aussen
 
 /* [Waende] */
@@ -18,30 +19,35 @@ t   = 2.6;  // Wandstaerke
 fl  = 2.0;  // Boden / Deckelplatte
 
 /* [Scharnier] */
-g   = 5;      // halber Spalt zwischen den Haelften (Achse liegt mittig)
+g   = 5.5;    // halber Spalt zwischen den Haelften (Achse liegt mittig)
 kr  = 4.6;    // Knoechel-Radius (muss < g sein)
 nk  = 5;      // Anzahl Knoechel (ungerade!)
 Lh  = W - 2*R - 16; // Scharnierlaenge
-ag  = 0.4;    // axialer Spalt zwischen Knoecheln
+ag  = 0.3;    // axialer Spalt zwischen Knoecheln
 pr  = 2.4;    // Kegelzapfen Basisradius
-pcl = 0.5;    // Radialspiel Kegelbuchse an der Stirnflaeche (=> ~0.35 mm Normalspiel)
+pcl = 0.4;    // Radialspiel Kegelbuchse an der Stirnflaeche (=> ~0.28 mm Normalspiel)
+kc  = 0.8;    // Abstand Deckel-Scharnierarm <-> Rueckwand Unterteil
 
 /* [Verschluss] */
 // Feder = oberer Streifen der Vorderwand, beidseitig eingespannt.
 // Biegt sich IN Schichtrichtung (nicht quer zu den Layern) -> bruchfest.
-Lb  = 120;    // Federlaenge (zwischen den Einspannungen)
+Lb  = 72;     // Federlaenge (zwischen den Einspannungen) = Schlitzlaenge
 Bh  = 9;      // Federhoehe
-tt  = 1.8;    // Federdicke (Biegung)
+tt  = 1.2;    // Federdicke (Biegung; duenner, weil Feder kuerzer)
 sg  = 0.9;    // Schlitz unter der Feder (45 Grad, supportfrei)
 sgap = 2.2;   // Weg bis Anschlag (Haken loest ab ~1.5)
 tw  = 14;     // Breite Kopfstueck
 pw  = 12;     // Haken-Pfostenbreite
 pt  = 2.0;    // Pfostendicke
-pcy = 0.5;    // Abstand Pfosten <-> Deckelwand innen
+pcy = 0.35;   // Abstand Pfosten <-> Deckelwand innen
 ph  = 7.5;    // Pfostenhoehe ueber Rand
 he  = 1.2;    // Hakeneingriff in die Deckelwand
 hz  = 2.8;    // Hoehe Hakenunterkante ueber Rand
 pocket_d = 1.6; // Tasche in der Deckelwand (Restwand = t - pocket_d)
+
+/* [Spiel] */
+lcl = 0.15;   // seitliches Spiel Zentrierleisten <-> Deckelwand (vorher 0.3)
+vcl = 0.2;    // Hub-Spiel Haken <-> Tasche (vorher 0.3)
 
 /* [Deko] */
 deco = true;  // Hunde-Praegung auf dem Deckel (dog.svg)
@@ -56,6 +62,8 @@ part = "all"; // all | base | lid
 $fn = 48;
 eps = 0.01;
 y0 = D + g;   // Scharnierachse (Y)
+H  = Hb;      // Trennfuge (Oberkante Unterteil)
+zh = (Hb + Hl)/2; // Scharnierachse (Z): mittig, damit offen beide Haelften auf dem Bett liegen
 cx = W/2;     // Verschluss mittig vorne
 
 // ---------------------------------------------------------------------
@@ -79,14 +87,19 @@ seg_l = (Lh - (nk-1)*ag)/nk;
 
 module knuckle_profile_base() {   // YZ-Profil, an Unterteil-Rueckwand
     hull() {
-        translate([y0, H]) circle(r = kr);
-        translate([D - 0.6, H - kr - 2*g - 2]) square([0.6, kr + 2*g - 0.5]);
+        translate([y0, zh]) circle(r = kr);
+        translate([D - 0.6, zh - kr - 2*g - 2]) square([0.6, kr + 2*g - 0.5]);
     }
 }
-module knuckle_profile_lid() {    // Spiegelbild an z = H (geschlossene Lage); ohne mirror(), sonst kaputtes Mesh in OpenSCAD 2021
-    hull() {
-        translate([y0, H]) circle(r = kr);
-        translate([D - 0.6, H + 2.5]) square([0.6, kr + 2*g - 0.5]);
+ztop_l = H + 2 + kr + 2*g;        // Oberkante Deckel-Scharnierarm (geschlossen)
+module knuckle_profile_lid() {    // Arm haengt hinter der Unterteil-Rueckwand bis zur Achse (zh < H)
+    hull() {                      // Steg hinter der Rueckwand (Abstand kc), oben steiler als 45 Grad
+        translate([y0, zh]) circle(r = kr);
+        translate([D + kc, zh]) square([0.6, ztop_l - zh]);
+    }
+    hull() {                      // Anbindung in die Deckel-Rueckwand (nur oberhalb der Fuge)
+        translate([D - 0.6, H + 2.5]) square([0.6, ztop_l - H - 2.5]);
+        translate([D + kc, H + 0.6]) square([0.6, ztop_l - H - 0.6]);
     }
 }
 module cone_x(r1, len, dir) {     // Kegel entlang X, Spitze in Richtung dir
@@ -99,13 +112,13 @@ module hinge(which) {             // which = 0 Unterteil, 1 Deckel
             translate([x, 0, 0]) rotate([90, 0, 90]) linear_extrude(seg_l)
                 if (which == 0) knuckle_profile_base(); else knuckle_profile_lid();
             if (which == 1) {     // Kegelbuchsen auf beiden Seiten
-                translate([x - eps, y0, H])          cone_x(pr - ag + pcl, pr - ag + pcl - 0.4, +1);
-                translate([x + seg_l + eps, y0, H])  cone_x(pr - ag + pcl, pr - ag + pcl - 0.4, -1);
+                translate([x - eps, y0, zh])          cone_x(pr - ag + pcl, pr - ag + pcl - 0.4, +1);
+                translate([x + seg_l + eps, y0, zh])  cone_x(pr - ag + pcl, pr - ag + pcl - 0.4, -1);
             }
         }
         if (which == 0) {         // Kegelzapfen zu den Nachbarn
-            if (i > 0)      translate([x + eps, y0, H])         cone_x(pr, pr - 0.6, -1);
-            if (i < nk - 1) translate([x + seg_l - eps, y0, H]) cone_x(pr, pr - 0.6, +1);
+            if (i > 0)      translate([x + eps, y0, zh])         cone_x(pr, pr - 0.6, -1);
+            if (i < nk - 1) translate([x + seg_l - eps, y0, zh]) cone_x(pr, pr - 0.6, +1);
         }
     }
 }
@@ -149,15 +162,15 @@ module lips() {
     for (s = [0, 1]) translate([s ? W : 0, 0, 0]) mirror([s, 0, 0])
         translate([0, t + 12, 0]) rotate([90, 0, 0]) mirror([0, 0, 1])
         linear_extrude(D - 2*t - 27) polygon([
-            [t - eps, H - 7], [t - eps, H - 0.5], [t + 0.3, H - 0.5],
-            [t + 0.3, H + 2.2], [t + 1.0, H + 2.2], [t + 1.7, H + 1.5],
+            [t - eps, H - 7], [t - eps, H - 0.5], [t + lcl, H - 0.5],
+            [t + lcl, H + 2.2], [t + 1.0, H + 2.2], [t + 1.7, H + 1.5],
             [t + 1.7, H - 5.3]]);
 }
 
 // ------------------------------ Teile --------------------------------
 module base() {
     difference() {
-        shell(0, H);
+        shell(0, Hb);
         inner(fl, H);
         latch_cuts();
     }
@@ -166,16 +179,16 @@ module base() {
     hinge(0);
 }
 
-module lid_closed() {   // Deckel in geschlossener Lage (z = H .. 2H)
+module lid_closed() {   // Deckel in geschlossener Lage (z = H .. H+Hl)
     difference() {
-        shell(H, H);
-        inner(H - 1, H + 1 - fl);
+        shell(H, Hl);
+        inner(H - 1, Hl + 1 - fl);
         // Tasche fuer den Haken
-        translate([cx - pw/2 - 0.8, t - pocket_d, H + hz - 0.3])
+        translate([cx - pw/2 - 0.8, t - pocket_d, H + hz - vcl])
             cube([pw + 1.6, pocket_d + 0.1, 5]);
         // Fase innen an der Unterkante (weicherer Klick)
         yz(cx - pw/2 - 0.8, pw + 1.6, [[t + 0.1, H - eps], [t - 0.9, H - eps], [t + 0.1, H + 1]]);
-        if (deco) translate([0, 0, 2*H - deco_depth]) linear_extrude(1) dog_2d();
+        if (deco) translate([0, 0, H + Hl - deco_depth]) linear_extrude(1) dog_2d();
     }
     hinge(1);
 }
@@ -188,7 +201,7 @@ module dog_2d() {   // Hund (Font Awesome "dog", CC BY 4.0), mittig auf dem Deck
 }
 
 module lid_pose(a) {    // a = 0 zu, 180 offen (Druckposition)
-    translate([0, y0, H]) rotate([-a, 0, 0]) translate([0, -y0, -H]) children();
+    translate([0, y0, zh]) rotate([-a, 0, 0]) translate([0, -y0, -zh]) children();
 }
 
 if (part == "all" || part == "base") color("#e8e8e8") base();
